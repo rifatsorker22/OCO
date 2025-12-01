@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SL/TP + Trigger Calculator</title>
+  <style>
+    :root{font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif}
+    body{background:#0f172a;color:#e6eef8;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px}
+    .card{background:linear-gradient(180deg,#071024 0%, #081428 100%);padding:22px;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.6);width:100%;max-width:720px}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 18px;color:#9fb0d6}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    label{font-size:13px;color:#a9bfdc}
+    input[type="number"], input[type="text"]{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.02);color:inherit;font-size:15px}
+    .col{flex:1;min-width:160px}
+    .controls{display:flex;gap:10px;margin-top:12px}
+    button{padding:10px 12px;border-radius:8px;border:0;cursor:pointer;font-weight:600}
+    .btn-primary{background:#0ea5a8;color:#031529}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#9fb0d6}
+    .results{margin-top:18px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:14px;border-radius:10px}
+    .result-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px dashed rgba(255,255,255,0.03)}
+    .result-row:last-child{border-bottom:0}
+    .muted{color:#9fb0d6;font-size:13px}
+    .small{font-size:13px}
+    .copy-btn{padding:6px 8px;border-radius:6px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.03);color:#cfe7ff;cursor:pointer}
+    footer{margin-top:12px;color:#7f9fc9;font-size:13px}
+    @media (max-width:480px){.row{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>SL/TP + Trigger Calculator</h1>
+    <p class="lead">Enter an <strong>Entry Price</strong>. Defaults: TP = <strong>1.10%</strong>, SL = <strong>0.40%</strong>. Trigger uses a small buffer (default <strong>0.05%</strong>) above the SL limit for sell stop-limit orders.</p>
+
+    <div class="row">
+      <div class="col">
+        <label>Entry Price</label>
+        <input id="entry" type="number" step="any" placeholder="e.g. 30000" />
+      </div>
+      <div class="col">
+        <label>Take Profit % (TP)</label>
+        <input id="tpPercent" type="number" step="any" value="1.10" />
+      </div>
+      <div class="col">
+        <label>Stop Loss % (SL)</label>
+        <input id="slPercent" type="number" step="any" value="0.40" />
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:10px">
+      <div class="col">
+        <label>Trigger Buffer % (for SL trigger)</label>
+        <input id="bufferPercent" type="number" step="any" value="0.05" />
+        <div class="small muted">Trigger = SL Limit + (Entry × Buffer%). Default 0.05% (you can raise to 0.1–0.2% for volatile coins)</div>
+      </div>
+
+      <div class="col">
+        <label>Decimals to show</label>
+        <input id="decimals" type="number" value="6" min="0" max="12" />
+      </div>
+
+    </div>
+
+    <div class="controls">
+      <button id="calc" class="btn-primary">Calculate</button>
+      <button id="reset" class="btn-ghost">Reset</button>
+      <button id="copyAll" class="btn-ghost">Copy results</button>
+    </div>
+
+    <div id="results" class="results" style="display:none">
+      <div class="result-row"><div>
+        <div class="muted">Take Profit Price</div>
+        <div id="tpPrice" style="font-weight:700;font-size:16px"></div>
+      </div><div><button class="copy-btn" data-target="tpPrice">Copy</button></div></div>
+
+      <div class="result-row"><div>
+        <div class="muted">Stop Loss Limit Price (where your limit order will sit)</div>
+        <div id="slLimit" style="font-weight:700;font-size:16px"></div>
+      </div><div><button class="copy-btn" data-target="slLimit">Copy</button></div></div>
+
+      <div class="result-row"><div>
+        <div class="muted">SL Trigger Price (where stop activates)</div>
+        <div id="slTrigger" style="font-weight:700;font-size:16px"></div>
+      </div><div><button class="copy-btn" data-target="slTrigger">Copy</button></div></div>
+
+      <div class="result-row"><div>
+        <div class="muted">Absolute Difference (Trigger − Limit)</div>
+        <div id="absDiff" style="font-weight:700;font-size:16px"></div>
+      </div><div class="muted small" id="pctDiff"></div></div>
+    </div>
+
+    <footer>Note: This calculator assumes a <strong>long position</strong> (you sell to close). For short positions invert logic. Use a larger buffer for highly volatile altcoins.</footer>
+  </div>
+
+<script>
+  function fmt(value, d){
+    if (!isFinite(value)) return '-'
+    return Number(value).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d})
+  }
+
+  function calculate(){
+    const entry = parseFloat(document.getElementById('entry').value);
+    const tpPct = parseFloat(document.getElementById('tpPercent').value) / 100;
+    const slPct = parseFloat(document.getElementById('slPercent').value) / 100;
+    const bufferPct = parseFloat(document.getElementById('bufferPercent').value) / 100;
+    const decimals = parseInt(document.getElementById('decimals').value) || 6;
+
+    if (!isFinite(entry) || entry <= 0) { alert('Please enter a valid entry price'); return }
+
+    // For LONG position:
+    // TP price = entry * (1 + TP%)
+    // SL Limit = entry * (1 - SL%)
+    // SL Trigger = SL Limit + (entry * buffer%)  <-- keeps trigger slightly above limit so stop-limit can execute as sell
+
+    const tpPrice = entry * (1 + tpPct);
+    const slLimit = entry * (1 - slPct);
+    const slTrigger = slLimit + (entry * bufferPct);
+    const absDiff = slTrigger - slLimit;
+    const pctDiffOfEntry = (absDiff / entry) * 100;
+
+    document.getElementById('tpPrice').textContent = fmt(tpPrice, decimals);
+    document.getElementById('slLimit').textContent = fmt(slLimit, decimals);
+    document.getElementById('slTrigger').textContent = fmt(slTrigger, decimals);
+    document.getElementById('absDiff').textContent = fmt(absDiff, decimals);
+    document.getElementById('pctDiff').textContent = 'Buffer = ' + pctDiffOfEntry.toFixed(6) + '% of entry';
+    document.getElementById('results').style.display = 'block';
+  }
+
+  document.getElementById('calc').addEventListener('click', calculate);
+  document.getElementById('reset').addEventListener('click', ()=>{
+    document.getElementById('entry').value = '';
+    document.getElementById('tpPercent').value = '1.10';
+    document.getElementById('slPercent').value = '0.40';
+    document.getElementById('bufferPercent').value = '0.05';
+    document.getElementById('decimals').value = '6';
+    document.getElementById('results').style.display = 'none';
+  });
+
+  document.getElementById('copyAll').addEventListener('click', ()=>{
+    const tp = document.getElementById('tpPrice').textContent || '-';
+    const slL = document.getElementById('slLimit').textContent || '-';
+    const slT = document.getElementById('slTrigger').textContent || '-';
+    const abs = document.getElementById('absDiff').textContent || '-';
+    const pct = document.getElementById('pctDiff').textContent || '';
+    const text = `TP: ${tp}\nSL Limit: ${slL}\nSL Trigger: ${slT}\nDiff: ${abs}\n${pct}`;
+    navigator.clipboard.writeText(text).then(()=>alert('Results copied to clipboard'))
+      .catch(()=>alert('Copy failed — select and copy manually'));
+  });
+
+  document.querySelectorAll('.copy-btn').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      const target = document.getElementById(b.dataset.target).textContent;
+      navigator.clipboard.writeText(target).then(()=>{
+        b.textContent = 'Copied'; setTimeout(()=>b.textContent = 'Copy',900);
+      }).catch(()=>{ alert('Copy failed — select and copy manually') })
+    })
+  });
+
+  // handle enter key on entry input
+  document.getElementById('entry').addEventListener('keydown', (e)=>{ if (e.key === 'Enter') calculate() });
+</script>
+</body>
+</html>
